@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0" />
+<title>Chess: Player vs Computer</title>
+<style>
+  body{
+    display:flex;
+    justify-content:center;
+    align-items:flex-start;
+    height:100vh;
+    margin:0;
+    font-family:Arial, Helvetica, sans-serif;
+    background:#333;
+    padding:20px;
+  }
+  #container{ display:flex; }
+  #chessboard{
+    display:grid;
+    grid-template-columns:repeat(8,80px);
+    grid-template-rows:repeat(8,80px);
+    border:5px solid #222;
+    box-shadow:0 0 20px rgba(0,0,0,0.5);
+  }
+  .square{
+    width:80px;
+    height:80px;
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    font-size:48px;
+    cursor:pointer;
+    position:relative;
+    user-select:none;
+  }
+  .white{ background:#eee; }
+  .black{ background:#888; }
+  .highlight{ background: yellow !important; }
+  .selected{
+    outline: 4px solid rgba(255,152,0,0.9);
+    box-sizing: border-box;
+  }
+  #info{ margin-left:20px; color:white; max-width:220px; }
+  button{
+    margin-top:15px;
+    padding:10px 15px;
+    font-size:16px;
+    cursor:pointer;
+    border:none;
+    border-radius:8px;
+    background:#ff9800;
+    color:white;
+  }
+  p.small{ font-size:13px; color:#ddd; margin-top:8px; }
+</style>
+</head>
+<body>
+
+<div id="container">
+  <div id="chessboard"></div>
+  <div id="info">
+    <h2>Player vs Computer Chess</h2>
+    <p>Turn: <span id="turn">White</span></p>
+    <button id="resetBtn">Reset Game</button>
+    <p class="small">Select a white piece, highlighted squares show legal moves. If the computer captures your king game ends.</p>
+  </div>
+</div>
+
+<script>
+const boardEl = document.getElementById('chessboard');
+const turnEl = document.getElementById('turn');
+const resetBtn = document.getElementById('resetBtn');
+
+const piecesUnicode = {
+  'wK':'♔','wQ':'♕','wR':'♖','wB':'♗','wN':'♘','wP':'♙',
+  'bK':'♚','bQ':'♛','bR':'♜','bB':'♝','bN':'♞','bP':'♟'
+};
+
+let board = [];
+let selected = null;     // [r,c] or null
+let turn = 'w';          // 'w' = player, 'b' = computer
+
+function initBoard(){
+  board = [
+    ['bR','bN','bB','bQ','bK','bB','bN','bR'],
+    ['bP','bP','bP','bP','bP','bP','bP','bP'],
+    ['','','','','','','',''],
+    ['','','','','','','',''],
+    ['','','','','','','',''],
+    ['','','','','','','',''],
+    ['wP','wP','wP','wP','wP','wP','wP','wP'],
+    ['wR','wN','wB','wQ','wK','wB','wN','wR']
+  ];
+}
+
+function renderBoard(){
+  boardEl.innerHTML = '';
+  for(let r=0;r<8;r++){
+    for(let c=0;c<8;c++){
+      const sq = document.createElement('div');
+      sq.classList.add('square');
+      sq.classList.add((r+c)%2===0 ? 'white' : 'black');
+      sq.dataset.row = r;
+      sq.dataset.col = c;
+      sq.textContent = board[r][c] ? piecesUnicode[board[r][c]] : '';
+      // apply selected class
+      if(selected && selected[0]===r && selected[1]===c) sq.classList.add('selected');
+      sq.addEventListener('click', ()=> selectSquare(r,c));
+      boardEl.appendChild(sq);
+    }
+  }
+}
+
+function selectSquare(r,c){
+  // Only player's turn can select/move
+  if(turn !== 'w') return;
+
+  const piece = board[r][c];
+
+  // If nothing selected yet
+  if(!selected){
+    if(piece && piece[0] === 'w'){
+      selected = [r,c];
+      highlightMoves(r,c);
+    }
+    return;
+  }
+
+  // If we already selected a square:
+  const [sr, sc] = selected;
+
+  // If clicking another of player's pieces -> reselect that piece
+  if(piece && piece[0] === 'w'){
+    selected = [r,c];
+    highlightMoves(r,c);
+    return;
+  }
+
+  // Try move from selected -> clicked
+  if(canMove(sr,sc,r,c)){
+    makeMove(sr,sc,r,c);
+    selected = null;
+    turn = 'b';
+    turnEl.textContent = 'Computer';
+    renderBoard();
+    // small delay so user sees board before AI moves
+    setTimeout(computerMove, 400);
+    return;
+  }
+
+  // Otherwise, invalid click -> clear selection
+  selected = null;
+  renderBoard();
+}
+
+function highlightMoves(r,c){
+  renderBoard();
+  const moves = getMoves(r,c);
+  moves.forEach(([mr,mc])=>{
+    const sq = boardEl.querySelector(`.square[data-row='${mr}'][data-col='${mc}']`);
+    if(sq) sq.classList.add('highlight');
+  });
+}
+
+function makeMove(r1,c1,r2,c2){
+  // Move and capture (if any)
+  board[r2][c2] = board[r1][c1];
+  board[r1][c1] = '';
+  checkWin();
+}
+
+function canMove(r1,c1,r2,c2){
+  const moves = getMoves(r1,c1);
+  return moves.some(([mr,mc])=> mr===r2 && mc===c2);
+}
+
+function getMoves(r,c){
+  const piece = board[r][c];
+  if(!piece) return [];
+  const type = piece[1];
+  const color = piece[0];
+  let moves = [];
+
+  const directions = {
+    N:[[-2,-1],[-2,1],[-1,-2],[-1,2],[1,-2],[1,2],[2,-1],[2,1]],
+    B:[[-1,-1],[-1,1],[1,-1],[1,1]],
+    R:[[-1,0],[1,0],[0,-1],[0,1]],
+    Q:[[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]],
+    K:[[-1,-1],[-1,1],[1,-1],[1,1],[-1,0],[1,0],[0,-1],[0,1]]
+  };
+
+  function inBoard(x,y){ return x>=0 && y>=0 && x<8 && y<8; }
+
+  if(type === 'P'){
+    const dir = color === 'w' ? -1 : 1;
+    // single step
+    if(inBoard(r+dir, c) && board[r+dir][c] === '') moves.push([r+dir, c]);
+    // captures
+    if(inBoard(r+dir, c-1) && board[r+dir][c-1] && board[r+dir][c-1][0] !== color) moves.push([r+dir, c-1]);
+    if(inBoard(r+dir, c+1) && board[r+dir][c+1] && board[r+dir][c+1][0] !== color) moves.push([r+dir, c+1]);
+    // initial double-step (basic): if pawn on its starting rank and both squares empty
+    if(color === 'w' && r === 6 && board[5][c] === '' && board[4][c] === '') moves.push([4,c]);
+    if(color === 'b' && r === 1 && board[2][c] === '' && board[3][c] === '') moves.push([3,c]);
+  }
+  else if(type === 'N'){
+    directions.N.forEach(([dr,dc])=>{
+      const nr = r+dr, nc = c+dc;
+      if(inBoard(nr,nc) && (!board[nr][nc] || board[nr][nc][0] !== color)) moves.push([nr,nc]);
+    });
+  }
+  else if(['B','R','Q'].includes(type)){
+    const dirs = type === 'B' ? directions.B : type === 'R' ? directions.R : directions.Q;
+    dirs.forEach(([dr,dc])=>{
+      let nr = r+dr, nc = c+dc;
+      while(inBoard(nr,nc)){
+        if(board[nr][nc] === ''){
+          moves.push([nr,nc]);
+        } else {
+          if(board[nr][nc][0] !== color) moves.push([nr,nc]);
+          break;
+        }
+        nr += dr; nc += dc;
+      }
+    });
+  }
+  else if(type === 'K'){
+    directions.K.forEach(([dr,dc])=>{
+      const nr = r+dr, nc = c+dc;
+      if(inBoard(nr,nc) && (!board[nr][nc] || board[nr][nc][0] !== color)) moves.push([nr,nc]);
+    });
+  }
+
+  return moves;
+}
+
+// Simple random AI (captures allowed)
+function computerMove(){
+  const allMoves = [];
+  for(let r=0;r<8;r++){
+    for(let c=0;c<8;c++){
+      const piece = board[r][c];
+      if(piece && piece[0] === 'b'){
+        const moves = getMoves(r,c);
+        moves.forEach(mv => allMoves.push({ from:[r,c], to:mv }));
+      }
+    }
+  }
+
+  if(allMoves.length === 0){           
+    alert('Player Wins!');
+    resetGame();
+    return;
+  }
+
+  // Prefer captures: simple weighting
+  let captureMoves = allMoves.filter(m=>{
+    const [tr,tc] = m.to;
+    return board[tr][tc] !== '';
+  });
+  const pool = captureMoves.length ? captureMoves : allMoves;
+  const move = pool[Math.floor(Math.random() * pool.length)];
+
+  makeMove(move.from[0], move.from[1], move.to[0], move.to[1]);
+
+  // After computer move check if player king gone
+  turn = 'w';
+  turnEl.textContent = 'Player';
+  renderBoard();
+}
+
+function checkWin(){
+  let wk=false, bk=false;
+  for(let r=0;r<8;r++){
+    for(let c=0;c<8;c++){
+      if(board[r][c] === 'wK') wk = true;
+      if(board[r][c] === 'bK') bk = true;
+    }
+  }
+  if(!wk){
+    alert('Computer Wins! (Your king captured)');
+    resetGame();
+  } else if(!bk){
+    alert('Player Wins! (Computer king captured)');
+    resetGame();
+  }
+}
+
+function resetGame(){
+  initBoard();
+  turn = 'w';
+  turnEl.textContent = 'Player';
+  selected = null;
+  renderBoard();
+}
+
+resetBtn.addEventListener('click', resetGame);
+
+initBoard();
+renderBoard();
+</script>
+
+</body>
+</html>
